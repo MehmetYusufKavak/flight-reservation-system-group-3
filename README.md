@@ -85,4 +85,54 @@ Roles: `Customer`, `Administrator`.
 
 Interactive documentation (Swagger): http://localhost:8000/docs
 
-_(endpoint list to be added by the backend developer)_
+## API Endpoints
+
+The backend is developed using FastAPI and provides RESTful API
+endpoints for authentication, user management, and flight operations.
+
+Interactive API documentation is available through Swagger UI:
+
+- Local: http://localhost:8000/docs
+
+### General Endpoints
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| GET | `/` | Checks whether the backend service is running. | Public |
+| GET | `/flights` | Retrieves available flights from the database. | Public |
+
+### Authentication Endpoints
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| POST | `/auth/login` | Authenticates a user and returns a JWT access token. | Public |
+
+**Login Request Example:**
+
+    {
+        "email": "ali.yilmaz@mail.com",
+        "password": "ali123"
+    }
+
+### User Endpoints
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| GET | `/users/me` | Retrieves the authenticated user's information. | Authenticated Users |
+
+### Administrator Endpoints
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| GET | `/admin/test` | Tests administrator access and authorization. | Administrator Only |
+
+### Authentication and Authorization
+
+- JWT (JSON Web Token) is used for authentication.
+- Tokens are generated using the HS256 algorithm.
+- Access tokens expire after 30 minutes.
+- Password verification is performed using bcrypt.
+- Protected endpoints require a valid Bearer token.
+- Role-based authorization restricts administrator-only operations.
+- Unauthorized requests return appropriate HTTP status codes
+  (401 Unauthorized and 403 Forbidden).
