@@ -1,5 +1,9 @@
 
-from fastapi import FastAPI, Depends, HTTPException, Request
+from datetime import date, datetime, time, timedelta
+from typing import Optional
+
+import bcrypt
+from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -11,10 +15,12 @@ from jwt_handler import create_access_token
 from dependencies import get_current_user, require_admin
 from database import get_db
 from models import Flight, Airport
-from schemas import FlightCreate, FlightUpdate, AirportCreate
+from schemas import FlightCreate, FlightUpdate, AirportCreate, RegisterRequest
+from reservations import router as reservations_router
 
 
 app = FastAPI(title="Flight Reservation System API")
+app.include_router(reservations_router)
 
 
 # ---------------------------------------------------------------------
@@ -69,6 +75,46 @@ def login(request: LoginRequest):
 
     return {
         "access_token": token,
+        "token_type": "bearer"
+    }
+
+
+# POST - Create a customer account and sign in
+@app.post("/auth/register", status_code=201)
+def register(request: RegisterRequest, db: Session = Depends(get_db)):
+    exists = db.execute(
+        text('SELECT 1 FROM "User" WHERE LOWER(Email) = :email'),
+        {"email": request.email}
+    ).first()
+
+    if exists is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists"
+        )
+
+    # Passwords are stored as bcrypt hashes, like the sample users.
+    password_hash = bcrypt.hashpw(
+        request.password.encode("utf-8"),
+        bcrypt.gensalt()
+    ).decode("utf-8")
+
+    # New accounts are always customers; only the database can create admins.
+    user_id = db.execute(text('''
+        INSERT INTO "User" (FirstName, LastName, Email, Password, UserRole)
+        VALUES (:first, :last, :email, :password, 'Customer')
+        RETURNING UserID
+    '''), {
+        "first": request.firstname,
+        "last": request.lastname,
+        "email": request.email,
+        "password": password_hash
+    }).scalar_one()
+    db.commit()
+
+    user = {"userid": user_id, "email": request.email, "role": "Customer"}
+    return {
+        "access_token": create_access_token(user),
         "token_type": "bearer"
     }
 
@@ -169,14 +215,32 @@ def delete_airport(
 # Flights
 # ---------------------------------------------------------------------
 
-# GET - List all flights (earliest departure first)
+# GET - List flights (earliest departure first)
+# Optional filters: ?from=<airport id>&to=<airport id>&date=YYYY-MM-DD
 @app.get("/flights")
-def get_flights(db: Session = Depends(get_db)):
-    flights = db.query(Flight).order_by(
+def get_flights(
+    from_airport: Optional[int] = Query(None, alias="from"),
+    to_airport: Optional[int] = Query(None, alias="to"),
+    departure_date: Optional[date] = Query(None, alias="date"),
+    db: Session = Depends(get_db)
+):
+    query = db.query(Flight)
+
+    if from_airport is not None:
+        query = query.filter(Flight.departureairportid == from_airport)
+    if to_airport is not None:
+        query = query.filter(Flight.arrivalairportid == to_airport)
+    if departure_date is not None:
+        day_start = datetime.combine(departure_date, time.min)
+        query = query.filter(
+            Flight.departuredatetime >= day_start,
+            Flight.departuredatetime < day_start + timedelta(days=1)
+        )
+
+    return query.order_by(
         Flight.departuredatetime,
         Flight.flightid
     ).all()
-    return flights
 
 
 # GET - Seats of one flight

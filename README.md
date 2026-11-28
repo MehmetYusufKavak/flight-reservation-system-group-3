@@ -27,6 +27,7 @@ Supervisor: Ercüment Aydın
 | Customer | emre.demir@mail.com | emre123 |
 
 Passwords are stored in the database as **bcrypt** hashes (`db/init.sql`).
+New customer accounts can also be created with **Create an account** on the login page.
 
 ## How to Run
 
@@ -59,7 +60,7 @@ To connect to the database:
 ## Project Structure
 
     .
-    ├── backend/            # FastAPI app (Auth + CRUD) and Dockerfile
+    ├── backend/            # FastAPI app (Auth, CRUD, reservations) and Dockerfile
     ├── frontend/           # Static frontend (HTML/CSS/JS) served by nginx
     ├── nginx/default.conf  # nginx: frontend + /api reverse proxy
     ├── db/init.sql         # CREATE TABLE + sample data (Report Chapter 5)
@@ -84,7 +85,7 @@ Roles: `Customer`, `Administrator`.
 ## API Endpoints
 
 The backend is developed using FastAPI and provides RESTful API
-endpoints for authentication, flights, seats, airports and reports.
+endpoints for authentication, flights, seats, reservations, airports and reports.
 
 Interactive API documentation is available through Swagger UI:
 
@@ -104,6 +105,7 @@ From the frontend every endpoint is called with the `/api` prefix
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
 | POST | `/auth/login` | Authenticates a user and returns a JWT access token. | Public |
+| POST | `/auth/register` | Creates a **Customer** account (password stored as a bcrypt hash) and returns a JWT. | Public |
 | GET | `/users/me` | Returns the signed-in user's ID, email and role. | Authenticated Users |
 
 **Login Request Example:**
@@ -117,7 +119,7 @@ From the frontend every endpoint is called with the `/api` prefix
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
-| GET | `/flights` | Lists all flights, earliest departure first. | Public |
+| GET | `/flights` | Lists flights, earliest departure first. Optional search filters: `?from=<airport id>&to=<airport id>&date=YYYY-MM-DD`. | Public |
 | GET | `/flights/{id}/seats` | Lists the seats of a flight and whether each is available. | Public |
 | POST | `/flights` | Adds a new flight. | Administrator Only |
 | PUT | `/flights/{id}` | Updates a flight. | Administrator Only |
@@ -133,6 +135,35 @@ From the frontend every endpoint is called with the `/api` prefix
         "arrivaldatetime": "2027-02-01T11:10",
         "flightstatus": "Scheduled"
     }
+
+### Reservation Endpoints
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| GET | `/reservations/me` | The signed-in user's reservations with flight, passenger, seat and payment. | Authenticated Users |
+| POST | `/reservations` | Books an available seat (see below). | Authenticated Users |
+| POST | `/reservations/{id}/pay` | Marks the pending payment as `Paid` (simulated, no real payment). | Owner or Administrator |
+| POST | `/reservations/{id}/cancel` | Cancels the reservation, frees the seat, payment becomes `Cancelled` (or `Refunded` if it was paid). | Owner or Administrator |
+
+**Booking Request Example:**
+
+    {
+        "flightid": 2,
+        "seatid": 5,
+        "passenger": {
+            "firstname": "Yener",
+            "lastname": "Topal",
+            "dateofbirth": "2003-04-05"
+        },
+        "paymentmethod": "Credit Card"
+    }
+
+Booking runs in **one transaction**: it locks the seat row (`SELECT ... FOR UPDATE`),
+inserts the `Passenger`, inserts the `Reservation` (`Confirmed`), sets the `Seat` to
+`Reserved` and inserts a `Payment` (`Pending`). If two users try to book the same
+seat at the same time, only one succeeds and the other gets `409`.
+The `Flight` table has no price column, so every ticket costs `TICKET_PRICE`
+(default 1500.00, can be changed with an environment variable).
 
 ### Airport Endpoints
 
@@ -157,8 +188,8 @@ From the frontend every endpoint is called with the `/api` prefix
 | 401 | Wrong email or password, or a missing / expired token |
 | 403 | A customer calls an administrator-only endpoint |
 | 404 | The flight or airport does not exist |
-| 409 | The change breaks a database rule (e.g. an airport code that is already used, or deleting an airport that flights use) |
-| 422 | Invalid data (e.g. same departure and arrival airport, arrival before departure, unknown airport ID) |
+| 409 | The change breaks a rule (e.g. the seat is already taken, the email is already registered, an airport code is already used, or deleting an airport that flights use) |
+| 422 | Invalid data (e.g. same departure and arrival airport, arrival before departure, unknown airport ID, a birth date that is not before today, a password shorter than 6 characters) |
 
 ### Authentication and Authorization
 
@@ -180,12 +211,18 @@ served by the `nginx` container. Details: [`frontend/README.md`](frontend/README
 
 - **Login screen** – signs in with `POST /auth/login`, stores the JWT and reads the
   user's role from `GET /users/me`.
+- **Create account** – new customers sign up from the login screen
+  (`POST /auth/register`) and are signed in right away.
 - **Test account buttons** – one-click login as Administrator or Customer.
 - **Role-based UI**
-  - Customer: views the flight list and the seats of each flight.
+  - Customer: searches flights, books seats, pays (simulated) and cancels own reservations.
   - Administrator: adds, edits and deletes flights
     (`POST`, `PUT`, `DELETE /flights`), and also sees the Airports and Reports tabs.
-- **Seats** – each flight card shows its available and reserved seats.
+- **Flight search** – filter flights by departure airport, arrival airport and date.
+- **Seats and booking** – each flight card shows its seats; clicking an available
+  (green) seat opens the booking form (passenger name, date of birth, payment method).
+- **My Reservations** – every user sees their reservations with route, seat,
+  passenger and payment, and can **Pay now** (simulated) or **Cancel**.
 - **Airports tab (admin)** – list, add and delete airports. The airport lists in
   the flight form come from the database.
 - **Reports tab (admin)** – runs the three queries from Report Section 5.3

@@ -38,6 +38,8 @@
 
         <button id="login-submit" type="submit" class="btn btn-primary btn-block">Sign in</button>
 
+        <p class="switch-auth muted">New here? <button type="button" id="show-register" class="link-btn">Create an account</button></p>
+
         <div class="test-accounts">
           <span class="muted">Test accounts (click to fill):</span>
           <div class="test-buttons">
@@ -45,6 +47,34 @@
             <button type="button" class="chip" data-email="ali.yilmaz@mail.com" data-password="ali123">Customer</button>
           </div>
         </div>
+      </form>
+
+      <form id="register-form" class="login-form" novalidate hidden>
+        <h2>Create account</h2>
+        <p class="muted">New accounts are customer accounts.</p>
+
+        <div id="register-alert" class="alert" role="alert" hidden></div>
+
+        <div class="row">
+          <div>
+            <label for="reg-first">First name</label>
+            <input id="reg-first" autocomplete="given-name" maxlength="50" required>
+          </div>
+          <div>
+            <label for="reg-last">Last name</label>
+            <input id="reg-last" autocomplete="family-name" maxlength="50" required>
+          </div>
+        </div>
+
+        <label for="reg-email">Email</label>
+        <input id="reg-email" type="email" autocomplete="email" maxlength="100" required>
+
+        <label for="reg-password">Password</label>
+        <input id="reg-password" type="password" autocomplete="new-password" minlength="6" required placeholder="At least 6 characters">
+
+        <button id="register-submit" type="submit" class="btn btn-primary btn-block">Create account</button>
+
+        <p class="switch-auth muted">Already have an account? <button type="button" id="show-login" class="link-btn">Sign in</button></p>
       </form>
     </section>
   </main>
@@ -63,10 +93,11 @@
     <main class="container">
       <div id="app-alert" class="alert" role="alert" hidden></div>
 
-      <nav class="tabs admin-only" role="tablist" hidden>
+      <nav class="tabs" role="tablist">
         <button type="button" class="tab active" data-view="flights" role="tab">Flights</button>
-        <button type="button" class="tab" data-view="airports" role="tab">Airports</button>
-        <button type="button" class="tab" data-view="reports" role="tab">Reports</button>
+        <button type="button" class="tab" data-view="reservations" role="tab">My Reservations</button>
+        <button type="button" class="tab admin-only" data-view="airports" role="tab" hidden>Airports</button>
+        <button type="button" class="tab admin-only" data-view="reports" role="tab" hidden>Reports</button>
       </nav>
 
       <!-- ---------- Flights ---------- -->
@@ -82,13 +113,49 @@
           </div>
         </div>
 
+        <form id="search-form" class="panel search-bar" novalidate>
+          <div>
+            <label for="s-from">From</label>
+            <select id="s-from"></select>
+          </div>
+          <div>
+            <label for="s-to">To</label>
+            <select id="s-to"></select>
+          </div>
+          <div>
+            <label for="s-date">Date</label>
+            <input id="s-date" type="date">
+          </div>
+          <div class="search-actions">
+            <button type="submit" class="btn btn-primary">Search</button>
+            <button id="search-clear" type="button" class="btn btn-ghost">Clear</button>
+          </div>
+        </form>
+
         <p id="customer-note" class="note" hidden>
-          You are signed in as a customer, so you can view flights and their seats.
+          Open <strong>Seats</strong> on a flight and click an available seat to book it.
           Only administrators can add, edit or delete flights.
         </p>
 
         <div id="flights-body" class="flight-list"></div>
         <p id="flights-empty" class="muted empty" hidden>No flights found.</p>
+      </section>
+
+      <!-- ---------- My Reservations ---------- -->
+      <section id="view-reservations" class="view" hidden>
+        <div class="page-head">
+          <div>
+            <h1>My Reservations</h1>
+            <p id="reservations-count" class="muted"></p>
+          </div>
+          <div class="actions">
+            <button id="reservations-refresh" type="button" class="btn btn-ghost">Refresh</button>
+          </div>
+        </div>
+        <div id="reservations-body" class="flight-list"></div>
+        <p id="reservations-empty" class="muted empty" hidden>
+          You have no reservations yet. Go to <strong>Flights</strong>, open <strong>Seats</strong> and pick an available seat.
+        </p>
       </section>
 
       <!-- ---------- Airports (admin) ---------- -->
@@ -223,6 +290,48 @@ WHERE SeatAvailabilityStatus = 'Available'
       <div class="dialog-actions">
         <button id="flight-cancel" type="button" class="btn btn-ghost">Cancel</button>
         <button id="flight-save" type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- ============ BOOKING FORM ============ -->
+  <dialog id="booking-dialog">
+    <form id="booking-form" novalidate>
+      <h2>Book a seat</h2>
+      <p id="booking-summary" class="muted booking-summary"></p>
+      <div id="booking-alert" class="alert" role="alert" hidden></div>
+
+      <div class="row">
+        <div>
+          <label for="b-first">Passenger first name</label>
+          <input id="b-first" maxlength="50" required>
+        </div>
+        <div>
+          <label for="b-last">Passenger last name</label>
+          <input id="b-last" maxlength="50" required>
+        </div>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="b-dob">Date of birth</label>
+          <input id="b-dob" type="date" required>
+        </div>
+        <div>
+          <label for="b-method">Payment method</label>
+          <select id="b-method">
+            <option>Credit Card</option>
+            <option>Debit Card</option>
+          </select>
+        </div>
+      </div>
+
+      <p class="muted small-note">No real payment is taken. A payment record is created with status
+        <strong>Pending</strong>; you can mark it as paid in My Reservations.</p>
+
+      <div class="dialog-actions">
+        <button id="booking-cancel" type="button" class="btn btn-ghost">Cancel</button>
+        <button id="booking-save" type="submit" class="btn btn-primary">Confirm booking</button>
       </div>
     </form>
   </dialog>

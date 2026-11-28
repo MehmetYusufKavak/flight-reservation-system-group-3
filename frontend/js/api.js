@@ -93,11 +93,20 @@ const Api = {
   login(email, password) {
     return request("POST", "/auth/login", { email, password });
   },
+  register(data) {
+    return request("POST", "/auth/register", data);
+  },
   me() {
     return request("GET", "/users/me");
   },
-  getFlights() {
-    return request("GET", "/flights");
+  // filters: { from, to, date } - empty values are left out
+  getFlights(filters = {}) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(filters)) {
+      if (value) params.set(key, value);
+    }
+    const query = params.toString();
+    return request("GET", query ? `/flights?${query}` : "/flights");
   },
   createFlight(flight) {
     return request("POST", "/flights", flight);
@@ -120,6 +129,19 @@ const Api = {
   },
   deleteAirport(id) {
     return request("DELETE", `/airports/${encodeURIComponent(id)}`);
+  },
+
+  getMyReservations() {
+    return request("GET", "/reservations/me");
+  },
+  createReservation(data) {
+    return request("POST", "/reservations", data);
+  },
+  cancelReservation(id) {
+    return request("POST", `/reservations/${encodeURIComponent(id)}/cancel`);
+  },
+  payReservation(id) {
+    return request("POST", `/reservations/${encodeURIComponent(id)}/pay`);
   },
 
   // Report Section 5.3 queries (Administrator only)

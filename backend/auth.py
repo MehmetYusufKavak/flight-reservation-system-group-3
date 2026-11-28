@@ -14,7 +14,7 @@ def login_user(email: str, password: str):
     query = text("""
         SELECT userid, email, password, userrole
         FROM "User"
-        WHERE email = :email
+        WHERE LOWER(email) = LOWER(:email)
     """)
 
     with engine.connect() as connection:
