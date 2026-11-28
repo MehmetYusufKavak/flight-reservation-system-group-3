@@ -10,7 +10,7 @@ Supervisor: Ercüment Aydın
 | Ahmet Bekir MAHMAT | Backend Development, FastAPI, JWT Authentication & Authorization, PostgreSQL Integration, API Development |
 | Mehmet Yusuf KAVAK | Docker, PostgreSQL init, GitHub & Documentation |
 | Uğur TURHAN | _(to be filled)_ |
-| Yener TOPAL | _(to be filled)_ |
+| Yener TOPAL | Frontend Development (HTML/CSS/JavaScript), Login & Role-Based UI, Flight Management Screens, API Integration, UI Design |
 
 ## Application URL
 
@@ -60,7 +60,7 @@ To connect to the database:
 
     .
     ├── backend/            # FastAPI app (Auth + CRUD) and Dockerfile
-    ├── frontend/           # Static frontend files served by nginx
+    ├── frontend/           # Static frontend (HTML/CSS/JS) served by nginx
     ├── nginx/default.conf  # nginx: frontend + /api reverse proxy
     ├── db/init.sql         # CREATE TABLE + sample data (Report Chapter 5)
     ├── requirements.txt    # Python dependencies
@@ -136,3 +136,43 @@ Interactive API documentation is available through Swagger UI:
 - Role-based authorization restricts administrator-only operations.
 - Unauthorized requests return appropriate HTTP status codes
   (401 Unauthorized and 403 Forbidden).
+
+## Frontend
+
+The frontend is written in plain HTML, CSS and JavaScript (no build step) and is
+served by the `nginx` container. Details: [`frontend/README.md`](frontend/README.md).
+
+### Features
+
+- **Login screen** – signs in with `POST /auth/login`, stores the JWT and reads the
+  user's role from `GET /users/me`.
+- **Test account buttons** – one-click login as Administrator or Customer.
+- **Role-based UI**
+  - Customer: views the flight list.
+  - Administrator: adds, edits and deletes flights
+    (`POST`, `PUT`, `DELETE /flights`).
+- **Flight cards** – flights are shown as boarding-pass style cards.
+- **Dark theme** – dark navy design with an amber accent.
+- **Error handling** – clear messages for a wrong login or expired session (401,
+  returns to the login screen), missing permission (403), a deleted flight (404),
+  invalid form data (422) and server errors (500).
+- **Same-origin API calls** – every request uses the `/api` prefix, so no CORS setup
+  is needed.
+
+### Frontend Files
+
+| File | Purpose |
+|---|---|
+| `frontend/index.html` | Login page and flight management page |
+| `frontend/css/style.css` | Dark theme, layout and flight card styles |
+| `frontend/js/config.js` | API base address (`/api`) |
+| `frontend/js/api.js` | `fetch` wrapper: adds the JWT and turns HTTP errors into messages |
+| `frontend/js/app.js` | Login, role check, flight list and add / edit / delete forms |
+| `frontend/dev_server.py` | Local server that forwards `/api/*` to the backend (no Docker needed) |
+
+### Run the Frontend Locally (without Docker)
+
+    cd backend && uvicorn main:app --port 8000
+    cd frontend && python3 dev_server.py
+
+Then open http://localhost:5500
