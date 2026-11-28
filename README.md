@@ -83,29 +83,28 @@ Roles: `Customer`, `Administrator`.
 
 ## API Endpoints
 
-Interactive documentation (Swagger): http://localhost:8000/docs
-
-## API Endpoints
-
 The backend is developed using FastAPI and provides RESTful API
-endpoints for authentication, user management, and flight operations.
+endpoints for authentication, flights, seats, airports and reports.
 
 Interactive API documentation is available through Swagger UI:
 
 - Local: http://localhost:8000/docs
+
+From the frontend every endpoint is called with the `/api` prefix
+(e.g. `GET /api/flights`).
 
 ### General Endpoints
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
 | GET | `/` | Checks whether the backend service is running. | Public |
-| GET | `/flights` | Retrieves available flights from the database. | Public |
 
 ### Authentication Endpoints
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
 | POST | `/auth/login` | Authenticates a user and returns a JWT access token. | Public |
+| GET | `/users/me` | Returns the signed-in user's ID, email and role. | Authenticated Users |
 
 **Login Request Example:**
 
@@ -114,17 +113,52 @@ Interactive API documentation is available through Swagger UI:
         "password": "ali123"
     }
 
-### User Endpoints
+### Flight Endpoints
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
-| GET | `/users/me` | Retrieves the authenticated user's information. | Authenticated Users |
+| GET | `/flights` | Lists all flights, earliest departure first. | Public |
+| GET | `/flights/{id}/seats` | Lists the seats of a flight and whether each is available. | Public |
+| POST | `/flights` | Adds a new flight. | Administrator Only |
+| PUT | `/flights/{id}` | Updates a flight. | Administrator Only |
+| DELETE | `/flights/{id}` | Deletes a flight together with its seats, reservations and payments (one transaction). | Administrator Only |
 
-### Administrator Endpoints
+**Flight Request Example (POST / PUT):**
+
+    {
+        "flightnumber": "TK555",
+        "departureairportid": 1,
+        "arrivalairportid": 2,
+        "departuredatetime": "2027-02-01T10:00",
+        "arrivaldatetime": "2027-02-01T11:10",
+        "flightstatus": "Scheduled"
+    }
+
+### Airport Endpoints
 
 | Method | Endpoint | Description | Access |
 |---|---|---|---|
-| GET | `/admin/test` | Tests administrator access and authorization. | Administrator Only |
+| GET | `/airports` | Lists all airports. | Public |
+| POST | `/airports` | Adds a new airport (3-letter code must be unique). | Administrator Only |
+| DELETE | `/airports/{id}` | Deletes an airport that no flight uses. | Administrator Only |
+
+### Report Endpoints (Report Section 5.3 queries)
+
+| Method | Endpoint | Description | Access |
+|---|---|---|---|
+| GET | `/reports/reservations` | Query 1 (JOIN): reservation details with passenger, flight, seat and payment. | Administrator Only |
+| GET | `/reports/reservations-per-flight` | Query 2 (GROUP BY, ORDER BY): number of reservations per flight. | Administrator Only |
+| GET | `/reports/available-seats?flight_number=TK202` | Query 3 (Subquery): available seats of a flight. | Administrator Only |
+
+### Error Responses
+
+| Status | When |
+|---|---|
+| 401 | Wrong email or password, or a missing / expired token |
+| 403 | A customer calls an administrator-only endpoint |
+| 404 | The flight or airport does not exist |
+| 409 | The change breaks a database rule (e.g. an airport code that is already used, or deleting an airport that flights use) |
+| 422 | Invalid data (e.g. same departure and arrival airport, arrival before departure, unknown airport ID) |
 
 ### Authentication and Authorization
 
@@ -148,9 +182,14 @@ served by the `nginx` container. Details: [`frontend/README.md`](frontend/README
   user's role from `GET /users/me`.
 - **Test account buttons** – one-click login as Administrator or Customer.
 - **Role-based UI**
-  - Customer: views the flight list.
+  - Customer: views the flight list and the seats of each flight.
   - Administrator: adds, edits and deletes flights
-    (`POST`, `PUT`, `DELETE /flights`).
+    (`POST`, `PUT`, `DELETE /flights`), and also sees the Airports and Reports tabs.
+- **Seats** – each flight card shows its available and reserved seats.
+- **Airports tab (admin)** – list, add and delete airports. The airport lists in
+  the flight form come from the database.
+- **Reports tab (admin)** – runs the three queries from Report Section 5.3
+  (JOIN, GROUP BY / ORDER BY, subquery) live and shows the SQL next to the result.
 - **Flight cards** – flights are shown as boarding-pass style cards.
 - **Dark theme** – dark navy design with an amber accent.
 - **Error handling** – clear messages for a wrong login or expired session (401,
@@ -167,7 +206,7 @@ served by the `nginx` container. Details: [`frontend/README.md`](frontend/README
 | `frontend/css/style.css` | Dark theme, layout and flight card styles |
 | `frontend/js/config.js` | API base address (`/api`) |
 | `frontend/js/api.js` | `fetch` wrapper: adds the JWT and turns HTTP errors into messages |
-| `frontend/js/app.js` | Login, role check, flight list and add / edit / delete forms |
+| `frontend/js/app.js` | Login, role check, tabs, flights and seats, airports, reports |
 | `frontend/dev_server.py` | Local server that forwards `/api/*` to the backend (no Docker needed) |
 
 ### Run the Frontend Locally (without Docker)

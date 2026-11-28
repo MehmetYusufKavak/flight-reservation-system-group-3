@@ -1,17 +1,44 @@
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError, DataError
 from sqlalchemy.orm import Session
 
 from auth import login_user
 from jwt_handler import create_access_token
 from dependencies import get_current_user, require_admin
 from database import get_db
-from models import Flight
-from schemas import FlightCreate, FlightUpdate
+from models import Flight, Airport
+from schemas import FlightCreate, FlightUpdate, AirportCreate
 
 
 app = FastAPI(title="Flight Reservation System API")
+
+
+# ---------------------------------------------------------------------
+# Database errors -> clear HTTP errors instead of "500 Internal Server Error"
+# ---------------------------------------------------------------------
+
+@app.exception_handler(IntegrityError)
+def integrity_error_handler(request: Request, exc: IntegrityError):
+    # Foreign key, UNIQUE, NOT NULL or CHECK constraint was violated.
+    message = str(exc.orig).splitlines()[0] if exc.orig else "Constraint violation"
+    return JSONResponse(
+        status_code=409,
+        content={"detail": f"The database rejected this change: {message}"}
+    )
+
+
+@app.exception_handler(DataError)
+def data_error_handler(request: Request, exc: DataError):
+    # e.g. a value that is too long for its column
+    message = str(exc.orig).splitlines()[0] if exc.orig else "Invalid data"
+    return JSONResponse(
+        status_code=422,
+        content={"detail": f"Invalid data: {message}"}
+    )
 
 
 class LoginRequest(BaseModel):
@@ -23,6 +50,10 @@ class LoginRequest(BaseModel):
 def home():
     return {"message": "Flight Reservation API is running!"}
 
+
+# ---------------------------------------------------------------------
+# Authentication
+# ---------------------------------------------------------------------
 
 @app.post("/auth/login")
 def login(request: LoginRequest):
@@ -49,27 +80,133 @@ def get_my_profile(
     return current_user
 
 
-@app.get("/admin/test")
-def admin_test(
+# ---------------------------------------------------------------------
+# Airports
+# ---------------------------------------------------------------------
+
+def check_airports_exist(db: Session, *airport_ids: int):
+    for airport_id in airport_ids:
+        if db.get(Airport, airport_id) is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Airport with ID {airport_id} does not exist"
+            )
+
+
+# GET - List all airports
+@app.get("/airports")
+def get_airports(db: Session = Depends(get_db)):
+    return db.query(Airport).order_by(Airport.airportcode).all()
+
+
+# POST - Create a new airport (Admin only)
+@app.post("/airports", status_code=201)
+def create_airport(
+    airport: AirportCreate,
+    db: Session = Depends(get_db),
     current_user: dict = Depends(require_admin)
 ):
-    return {"message": "Welcome Administrator!"}
+    existing = db.query(Airport).filter(
+        Airport.airportcode == airport.airportcode
+    ).first()
+
+    if existing is not None:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Airport code {airport.airportcode} is already used"
+        )
+
+    new_airport = Airport(
+        airportname=airport.airportname,
+        airportcode=airport.airportcode,
+        city=airport.city,
+        country=airport.country
+    )
+
+    db.add(new_airport)
+    db.commit()
+    db.refresh(new_airport)
+
+    return new_airport
 
 
-# GET - List all flights
+# DELETE - Delete an airport (Admin only)
+@app.delete("/airports/{airport_id}")
+def delete_airport(
+    airport_id: int,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin)
+):
+    airport = db.get(Airport, airport_id)
+
+    if airport is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Airport not found"
+        )
+
+    used_by = db.query(Flight).filter(
+        (Flight.departureairportid == airport_id)
+        | (Flight.arrivalairportid == airport_id)
+    ).count()
+
+    if used_by > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Airport {airport.airportcode} is used by {used_by} flight(s). "
+                "Delete or change those flights first."
+            )
+        )
+
+    db.delete(airport)
+    db.commit()
+
+    return {"message": "Airport deleted successfully"}
+
+
+# ---------------------------------------------------------------------
+# Flights
+# ---------------------------------------------------------------------
+
+# GET - List all flights (earliest departure first)
 @app.get("/flights")
 def get_flights(db: Session = Depends(get_db)):
-    flights = db.query(Flight).all()
+    flights = db.query(Flight).order_by(
+        Flight.departuredatetime,
+        Flight.flightid
+    ).all()
     return flights
 
 
+# GET - Seats of one flight
+@app.get("/flights/{flight_id}/seats")
+def get_flight_seats(flight_id: int, db: Session = Depends(get_db)):
+    if db.get(Flight, flight_id) is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Flight not found"
+        )
+
+    rows = db.execute(text("""
+        SELECT SeatID, SeatNumber, SeatAvailabilityStatus
+        FROM Seat
+        WHERE FlightID = :flight_id
+        ORDER BY SeatNumber
+    """), {"flight_id": flight_id}).mappings().all()
+
+    return [dict(row) for row in rows]
+
+
 # POST - Create a new flight (Admin only)
-@app.post("/flights")
+@app.post("/flights", status_code=201)
 def create_flight(
     flight: FlightCreate,
     db: Session = Depends(get_db),
     current_user: dict = Depends(require_admin)
 ):
+    check_airports_exist(db, flight.departureairportid, flight.arrivalairportid)
+
     new_flight = Flight(
         flightnumber=flight.flightnumber,
         departureairportid=flight.departureairportid,
@@ -104,6 +241,8 @@ def update_flight(
             detail="Flight not found"
         )
 
+    check_airports_exist(db, flight.departureairportid, flight.arrivalairportid)
+
     existing_flight.flightnumber = flight.flightnumber
     existing_flight.departureairportid = flight.departureairportid
     existing_flight.arrivalairportid = flight.arrivalairportid
@@ -118,6 +257,9 @@ def update_flight(
 
 
 # DELETE - Delete a flight (Admin only)
+# The foreign keys in db/init.sql have no ON DELETE CASCADE, so the rows
+# that point to this flight are deleted first, child tables before parents:
+# Payment -> Reservation -> Seat -> Flight. All in one transaction.
 @app.delete("/flights/{flight_id}")
 def delete_flight(
     flight_id: int,
@@ -134,7 +276,94 @@ def delete_flight(
             detail="Flight not found"
         )
 
-    db.delete(flight)
-    db.commit()
+    params = {"flight_id": flight_id}
+    try:
+        payments = db.execute(text("""
+            DELETE FROM Payment
+            WHERE ReservationID IN (
+                SELECT ReservationID FROM Reservation WHERE FlightID = :flight_id
+            )
+        """), params).rowcount
 
-    return {"message": "Flight deleted successfully"}
+        # A reservation may point to a seat of this flight even if its own
+        # FlightID is different, so both are covered.
+        reservations = db.execute(text("""
+            DELETE FROM Reservation
+            WHERE FlightID = :flight_id
+               OR SeatID IN (SELECT SeatID FROM Seat WHERE FlightID = :flight_id)
+        """), params).rowcount
+
+        seats = db.execute(text(
+            "DELETE FROM Seat WHERE FlightID = :flight_id"
+        ), params).rowcount
+
+        db.delete(flight)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "message": "Flight deleted successfully",
+        "deleted": {
+            "seats": seats,
+            "reservations": reservations,
+            "payments": payments
+        }
+    }
+
+
+# ---------------------------------------------------------------------
+# Reports (Administrator only) - the three queries from Report Section 5.3
+# ---------------------------------------------------------------------
+
+def run_query(db: Session, sql: str, params: dict | None = None):
+    rows = db.execute(text(sql), params or {}).mappings().all()
+    return [dict(row) for row in rows]
+
+
+# Query 1 (JOIN): reservation details
+@app.get("/reports/reservations")
+def report_reservations(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin)
+):
+    return run_query(db, """
+        SELECT r.ReservationID, p.FirstName, p.LastName, f.FlightNumber,
+               s.SeatNumber, pay.PaymentAmount, pay.PaymentStatus
+        FROM Reservation r
+        JOIN Passenger p ON r.PassengerID = p.PassengerID
+        JOIN Flight f ON r.FlightID = f.FlightID
+        JOIN Seat s ON r.SeatID = s.SeatID
+        JOIN Payment pay ON r.ReservationID = pay.ReservationID
+    """)
+
+
+# Query 2 (GROUP BY + ORDER BY): number of reservations for each flight
+@app.get("/reports/reservations-per-flight")
+def report_reservations_per_flight(
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin)
+):
+    return run_query(db, """
+        SELECT f.FlightNumber, COUNT(r.ReservationID) AS NumberOfReservations
+        FROM Flight f
+        JOIN Reservation r ON f.FlightID = r.FlightID
+        GROUP BY f.FlightNumber
+        ORDER BY NumberOfReservations DESC
+    """)
+
+
+# Query 3 (Subquery): available seats of a flight
+@app.get("/reports/available-seats")
+def report_available_seats(
+    flight_number: str = "TK202",
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_admin)
+):
+    return run_query(db, """
+        SELECT SeatNumber, SeatAvailabilityStatus
+        FROM Seat
+        WHERE SeatAvailabilityStatus = 'Available'
+          AND FlightID IN (SELECT FlightID FROM Flight WHERE FlightNumber = :flight_number)
+    """, {"flight_number": flight_number})

@@ -63,24 +63,126 @@
     <main class="container">
       <div id="app-alert" class="alert" role="alert" hidden></div>
 
-      <div class="page-head">
-        <div>
-          <h1>Flights</h1>
-          <p id="flights-count" class="muted"></p>
-        </div>
-        <div class="actions">
-          <button id="refresh-btn" type="button" class="btn btn-ghost">Refresh</button>
-          <button id="add-flight-btn" type="button" class="btn btn-primary admin-only" hidden>+ Add flight</button>
-        </div>
-      </div>
+      <nav class="tabs admin-only" role="tablist" hidden>
+        <button type="button" class="tab active" data-view="flights" role="tab">Flights</button>
+        <button type="button" class="tab" data-view="airports" role="tab">Airports</button>
+        <button type="button" class="tab" data-view="reports" role="tab">Reports</button>
+      </nav>
 
-      <p id="customer-note" class="note" hidden>
-        You are signed in as a customer, so you can view flights.
-        Only administrators can add, edit or delete flights.
-      </p>
+      <!-- ---------- Flights ---------- -->
+      <section id="view-flights" class="view">
+        <div class="page-head">
+          <div>
+            <h1>Flights</h1>
+            <p id="flights-count" class="muted"></p>
+          </div>
+          <div class="actions">
+            <button id="refresh-btn" type="button" class="btn btn-ghost">Refresh</button>
+            <button id="add-flight-btn" type="button" class="btn btn-primary admin-only" hidden>+ Add flight</button>
+          </div>
+        </div>
 
-      <div id="flights-body" class="flight-list"></div>
-      <p id="flights-empty" class="muted empty" hidden>No flights found.</p>
+        <p id="customer-note" class="note" hidden>
+          You are signed in as a customer, so you can view flights and their seats.
+          Only administrators can add, edit or delete flights.
+        </p>
+
+        <div id="flights-body" class="flight-list"></div>
+        <p id="flights-empty" class="muted empty" hidden>No flights found.</p>
+      </section>
+
+      <!-- ---------- Airports (admin) ---------- -->
+      <section id="view-airports" class="view" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Airports</h1>
+            <p id="airports-count" class="muted"></p>
+          </div>
+        </div>
+
+        <form id="airport-form" class="panel airport-form" novalidate>
+          <div id="airport-alert" class="alert" role="alert" hidden></div>
+          <div class="airport-fields">
+            <div>
+              <label for="a-code">Code</label>
+              <input id="a-code" maxlength="3" placeholder="AYT" required>
+            </div>
+            <div>
+              <label for="a-name">Airport name</label>
+              <input id="a-name" maxlength="100" placeholder="Antalya Airport" required>
+            </div>
+            <div>
+              <label for="a-city">City</label>
+              <input id="a-city" maxlength="50" placeholder="Antalya" required>
+            </div>
+            <div>
+              <label for="a-country">Country</label>
+              <input id="a-country" maxlength="50" placeholder="Turkey" required>
+            </div>
+            <button id="airport-save" type="submit" class="btn btn-primary">+ Add airport</button>
+          </div>
+        </form>
+
+        <div class="panel table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>ID</th><th>Code</th><th>Name</th><th>City</th><th>Country</th><th></th></tr>
+            </thead>
+            <tbody id="airports-body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ---------- Reports (admin) ---------- -->
+      <section id="view-reports" class="view" hidden>
+        <div class="page-head">
+          <div>
+            <h1>Reports</h1>
+            <p class="muted">The three queries from Report Section 5.3, run live on the database.</p>
+          </div>
+          <div class="actions">
+            <button id="reports-refresh" type="button" class="btn btn-ghost">Refresh</button>
+          </div>
+        </div>
+
+        <article class="panel report">
+          <h2>Query 1 (JOIN): Reservation details</h2>
+          <p class="muted">Each reservation with the passenger, flight, seat and payment.</p>
+          <pre class="sql">SELECT r.ReservationID, p.FirstName, p.LastName, f.FlightNumber,
+       s.SeatNumber, pay.PaymentAmount, pay.PaymentStatus
+FROM Reservation r
+JOIN Passenger p ON r.PassengerID = p.PassengerID
+JOIN Flight f ON r.FlightID = f.FlightID
+JOIN Seat s ON r.SeatID = s.SeatID
+JOIN Payment pay ON r.ReservationID = pay.ReservationID;</pre>
+          <div id="report-1" class="table-wrap"></div>
+        </article>
+
+        <article class="panel report">
+          <h2>Query 2 (GROUP BY, ORDER BY): Reservations per flight</h2>
+          <p class="muted">Number of reservations for each flight, highest first.</p>
+          <pre class="sql">SELECT f.FlightNumber, COUNT(r.ReservationID) AS NumberOfReservations
+FROM Flight f
+JOIN Reservation r ON f.FlightID = r.FlightID
+GROUP BY f.FlightNumber
+ORDER BY NumberOfReservations DESC;</pre>
+          <div id="report-2" class="table-wrap"></div>
+        </article>
+
+        <article class="panel report">
+          <h2>Query 3 (Subquery): Available seats of a flight</h2>
+          <div class="report-filter">
+            <label for="report-flight">Flight</label>
+            <select id="report-flight"></select>
+          </div>
+          <pre class="sql">SELECT SeatNumber, SeatAvailabilityStatus
+FROM Seat
+WHERE SeatAvailabilityStatus = 'Available'
+  AND FlightID IN (SELECT FlightID FROM Flight WHERE FlightNumber = '<span id="report-flight-sql">TK202</span>');</pre>
+          <p class="muted small-note">The report uses <code>=</code>; the app uses <code>IN</code> so it also works if two flights share a flight number.</p>
+          <div id="report-3" class="table-wrap"></div>
+        </article>
+      </section>
     </main>
   </div>
 

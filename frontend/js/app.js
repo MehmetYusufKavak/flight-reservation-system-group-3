@@ -4,19 +4,13 @@
 const ROLE_ADMIN = "Administrator";
 const FLIGHT_STATUSES = ["Scheduled", "Delayed", "Cancelled"];
 
-// Airports from the sample data (report section 5.2 / db/init.sql).
-// The API has no airport endpoint, so the list is kept here.
-const AIRPORTS = [
-  { airportid: 1, airportcode: "ESB", city: "Ankara" },
-  { airportid: 2, airportcode: "IST", city: "Istanbul" },
-  { airportid: 3, airportcode: "ADB", city: "Izmir" },
-];
-
 const state = {
   user: null,      // { userid, email, role }
   flights: [],
-  airports: AIRPORTS,
+  airports: [],    // loaded from GET /airports
   editingId: null, // null = creating a new flight
+  view: "flights", // flights | airports | reports
+  openSeats: new Set(), // flight IDs whose seat list is open
 };
 
 const $ = (id) => document.getElementById(id);
@@ -54,11 +48,9 @@ function handleApiError(err, targetAlert, context) {
   let message = err.message;
   if (err.status === 403) {
     message = "You are not authorized to perform this action. Administrator access is required.";
-  } else if (err.status === 404) {
+  } else if (err.status === 404 && context !== "airport") {
     message = "This flight no longer exists. The list has been refreshed.";
     loadFlights();
-  } else if (err.status >= 500 && context === "delete") {
-    message = "The flight could not be deleted. It probably still has seats or reservations linked to it.";
   }
   if (targetAlert === $("app-alert")) {
     flash(message);
@@ -99,7 +91,21 @@ function showApp() {
   });
   $("customer-note").hidden = isAdmin;
 
-  loadFlights();
+  showView("flights");
+  loadAirports().then(loadFlights);
+}
+
+function showView(name) {
+  state.view = name;
+  document.querySelectorAll(".view").forEach((section) => {
+    section.hidden = section.id !== `view-${name}`;
+  });
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.view === name);
+  });
+  hideAlert($("app-alert"));
+  if (name === "airports") loadAirports();
+  if (name === "reports") loadReports();
 }
 
 function isAdmin() {
@@ -145,6 +151,7 @@ function logout(message) {
   Auth.clear();
   state.user = null;
   state.flights = [];
+  state.openSeats.clear();
   if ($("flight-dialog").open) {
     $("flight-dialog").close();
   }
@@ -175,6 +182,16 @@ async function loadFlights() {
     renderFlights();
   } catch (err) {
     handleApiError(err, $("app-alert"));
+  }
+}
+
+async function loadAirports() {
+  try {
+    const airports = await Api.getAirports();
+    state.airports = Array.isArray(airports) ? airports : [];
+    renderAirports();
+  } catch (err) {
+    handleApiError(err, $("app-alert"), "airport");
   }
 }
 
@@ -217,7 +234,7 @@ function renderFlights() {
   const list = $("flights-body");
   list.replaceChildren();
 
-  const flights = [...state.flights].sort((a, b) => a.flightid - b.flightid);
+  const flights = state.flights; // already sorted by departure time in the API
   $("flights-empty").hidden = flights.length > 0;
   $("flights-count").textContent = flights.length === 1 ? "1 flight" : `${flights.length} flights`;
 
@@ -243,6 +260,11 @@ function renderFlights() {
     const stub = el("div", "flight-stub");
     stub.append(el("span", `status status-${String(flight.flightstatus).toLowerCase()}`, flight.flightstatus));
 
+    const seatsBtn = el("button", "btn btn-ghost btn-small", "Seats");
+    seatsBtn.type = "button";
+    seatsBtn.setAttribute("aria-expanded", String(state.openSeats.has(flight.flightid)));
+    stub.append(seatsBtn);
+
     if (isAdmin()) {
       const edit = el("button", "btn btn-ghost btn-small", "Edit");
       edit.type = "button";
@@ -255,8 +277,57 @@ function renderFlights() {
       stub.append(edit, del);
     }
 
-    card.append(main, stub);
+    const seatPanel = el("div", "seat-panel");
+    seatPanel.hidden = true;
+    seatsBtn.addEventListener("click", () => toggleSeats(flight, seatPanel, seatsBtn));
+
+    card.append(main, stub, seatPanel);
     list.append(card);
+
+    if (state.openSeats.has(flight.flightid)) {
+      showSeats(flight, seatPanel);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- seats
+
+async function toggleSeats(flight, panel, button) {
+  if (state.openSeats.has(flight.flightid)) {
+    state.openSeats.delete(flight.flightid);
+    panel.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+    return;
+  }
+  state.openSeats.add(flight.flightid);
+  button.setAttribute("aria-expanded", "true");
+  await showSeats(flight, panel);
+}
+
+async function showSeats(flight, panel) {
+  panel.hidden = false;
+  panel.replaceChildren(el("span", "muted", "Loading seats..."));
+  try {
+    const seats = await Api.getSeats(flight.flightid);
+    panel.replaceChildren();
+    if (!seats.length) {
+      panel.append(el("span", "muted", "This flight has no seats yet."));
+      return;
+    }
+    const available = seats.filter((s) => s.seatavailabilitystatus === "Available").length;
+    panel.append(el("div", "seat-summary", `${available} of ${seats.length} seats available`));
+    const grid = el("div", "seat-grid");
+    for (const seat of seats) {
+      const status = String(seat.seatavailabilitystatus);
+      const chip = el("span", `seat seat-${status.toLowerCase()}`, seat.seatnumber);
+      chip.title = status;
+      grid.append(chip);
+    }
+    panel.append(grid);
+  } catch (err) {
+    state.openSeats.delete(flight.flightid);
+    panel.hidden = true;
+    handleApiError(err, $("app-alert"));
   }
 }
 
@@ -375,17 +446,187 @@ async function handleFlightSubmit(event) {
 }
 
 async function deleteFlight(flight, button) {
-  const ok = window.confirm(`Delete flight ${flight.flightnumber} (ID ${flight.flightid})? This cannot be undone.`);
+  const ok = window.confirm(
+    `Delete flight ${flight.flightnumber} (ID ${flight.flightid})?\n\n` +
+      "Its seats, reservations and payments will be deleted too. This cannot be undone."
+  );
   if (!ok) return;
 
   button.disabled = true;
   try {
-    await Api.deleteFlight(flight.flightid);
-    flash(`Flight ${flight.flightnumber} was deleted.`, "success");
+    const result = await Api.deleteFlight(flight.flightid);
+    const d = (result && result.deleted) || {};
+    const extra = d.seats || d.reservations || d.payments
+      ? ` (also removed ${d.seats || 0} seats, ${d.reservations || 0} reservations, ${d.payments || 0} payments)`
+      : "";
+    state.openSeats.delete(flight.flightid);
+    flash(`Flight ${flight.flightnumber} was deleted${extra}.`, "success");
     await loadFlights();
   } catch (err) {
     handleApiError(err, $("app-alert"), "delete");
     button.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- airports (admin)
+
+function renderAirports() {
+  const body = $("airports-body");
+  if (!body) return;
+  body.replaceChildren();
+  const count = state.airports.length;
+  $("airports-count").textContent = count === 1 ? "1 airport" : `${count} airports`;
+
+  for (const airport of state.airports) {
+    const row = document.createElement("tr");
+    row.append(
+      el("td", "muted", airport.airportid),
+      el("td", "code-cell", airport.airportcode),
+      el("td", null, airport.airportname),
+      el("td", null, airport.city),
+      el("td", null, airport.country)
+    );
+    const actions = el("td", "cell-actions");
+    if (isAdmin()) {
+      const del = el("button", "btn btn-danger btn-small", "Delete");
+      del.type = "button";
+      del.addEventListener("click", () => deleteAirport(airport, del));
+      actions.append(del);
+    }
+    row.append(actions);
+    body.append(row);
+  }
+}
+
+async function handleAirportSubmit(event) {
+  event.preventDefault();
+  const alertEl = $("airport-alert");
+  hideAlert(alertEl);
+
+  const data = {
+    airportcode: $("a-code").value.trim().toUpperCase(),
+    airportname: $("a-name").value.trim(),
+    city: $("a-city").value.trim(),
+    country: $("a-country").value.trim(),
+  };
+  if (!/^[A-Z]{3}$/.test(data.airportcode)) {
+    showAlert(alertEl, "Airport code must be 3 letters (e.g. AYT).");
+    return;
+  }
+  if (!data.airportname || !data.city || !data.country) {
+    showAlert(alertEl, "Please fill in all fields.");
+    return;
+  }
+
+  const button = $("airport-save");
+  button.disabled = true;
+  try {
+    const created = await Api.createAirport(data);
+    $("airport-form").reset();
+    flash(`Airport ${created.airportcode} was added.`, "success");
+    await loadAirports();
+  } catch (err) {
+    handleApiError(err, alertEl, "airport");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deleteAirport(airport, button) {
+  const ok = window.confirm(`Delete airport ${airport.airportcode} (${airport.airportname})?`);
+  if (!ok) return;
+
+  button.disabled = true;
+  try {
+    await Api.deleteAirport(airport.airportid);
+    flash(`Airport ${airport.airportcode} was deleted.`, "success");
+    await loadAirports();
+  } catch (err) {
+    handleApiError(err, $("app-alert"), "airport");
+    button.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- reports (admin)
+
+// Builds a <table> from a list of row objects. columns: [[key, header], ...]
+function resultTable(rows, columns) {
+  if (!rows.length) {
+    return el("p", "muted empty-small", "No rows.");
+  }
+  const table = el("table", "data-table");
+  const head = document.createElement("tr");
+  for (const [, header] of columns) head.append(el("th", null, header));
+  const thead = document.createElement("thead");
+  thead.append(head);
+
+  const tbody = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    for (const [key] of columns) {
+      const value = row[key];
+      tr.append(el("td", null, typeof value === "number" && key === "paymentamount" ? value.toFixed(2) : value));
+    }
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  return table;
+}
+
+async function loadReports() {
+  await loadFlights(); // keeps the flight list for Query 3 up to date
+
+  const select = $("report-flight");
+  const numbers = [...new Set(state.flights.map((f) => f.flightnumber))].sort();
+  const previous = select.value || "TK202";
+  fillSelect(select, numbers.map((n) => ({ value: n, label: n })));
+  select.value = numbers.includes(previous) ? previous : numbers[0] || "";
+
+  try {
+    const [reservations, perFlight] = await Promise.all([
+      Api.reportReservations(),
+      Api.reportReservationsPerFlight(),
+    ]);
+    $("report-1").replaceChildren(
+      resultTable(reservations, [
+        ["reservationid", "Reservation ID"],
+        ["firstname", "First Name"],
+        ["lastname", "Last Name"],
+        ["flightnumber", "Flight Number"],
+        ["seatnumber", "Seat Number"],
+        ["paymentamount", "Payment Amount"],
+        ["paymentstatus", "Payment Status"],
+      ])
+    );
+    $("report-2").replaceChildren(
+      resultTable(perFlight, [
+        ["flightnumber", "Flight Number"],
+        ["numberofreservations", "Number Of Reservations"],
+      ])
+    );
+  } catch (err) {
+    handleApiError(err, $("app-alert"));
+  }
+  await loadAvailableSeatsReport();
+}
+
+async function loadAvailableSeatsReport() {
+  const flightNumber = $("report-flight").value;
+  $("report-flight-sql").textContent = flightNumber;
+  if (!flightNumber) {
+    $("report-3").replaceChildren(el("p", "muted empty-small", "There are no flights."));
+    return;
+  }
+  try {
+    const seats = await Api.reportAvailableSeats(flightNumber);
+    $("report-3").replaceChildren(
+      resultTable(seats, [
+        ["seatnumber", "Seat Number"],
+        ["seatavailabilitystatus", "Seat Availability Status"],
+      ])
+    );
+  } catch (err) {
+    handleApiError(err, $("app-alert"));
   }
 }
 
@@ -410,6 +651,13 @@ document.addEventListener("DOMContentLoaded", () => {
   $("add-flight-btn").addEventListener("click", () => openFlightForm(null));
   $("flight-form").addEventListener("submit", handleFlightSubmit);
   $("flight-cancel").addEventListener("click", () => $("flight-dialog").close());
+
+  document.querySelectorAll(".tab").forEach((tab) => {
+    tab.addEventListener("click", () => showView(tab.dataset.view));
+  });
+  $("airport-form").addEventListener("submit", handleAirportSubmit);
+  $("reports-refresh").addEventListener("click", () => loadReports());
+  $("report-flight").addEventListener("change", loadAvailableSeatsReport);
 
   restoreSession();
 });

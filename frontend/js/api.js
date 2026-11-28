@@ -40,7 +40,8 @@ function extractErrorMessage(status, data) {
         const loc = Array.isArray(item.loc)
           ? item.loc.filter((p) => p !== "body").join(".")
           : "";
-        return loc ? `${loc}: ${item.msg}` : item.msg;
+        const msg = String(item.msg).replace(/^Value error, /, "");
+        return loc ? `${loc}: ${msg}` : msg;
       })
       .join("\n");
   }
@@ -106,5 +107,29 @@ const Api = {
   },
   deleteFlight(id) {
     return request("DELETE", `/flights/${encodeURIComponent(id)}`);
+  },
+  getSeats(flightId) {
+    return request("GET", `/flights/${encodeURIComponent(flightId)}/seats`);
+  },
+
+  getAirports() {
+    return request("GET", "/airports");
+  },
+  createAirport(airport) {
+    return request("POST", "/airports", airport);
+  },
+  deleteAirport(id) {
+    return request("DELETE", `/airports/${encodeURIComponent(id)}`);
+  },
+
+  // Report Section 5.3 queries (Administrator only)
+  reportReservations() {
+    return request("GET", "/reports/reservations");
+  },
+  reportReservationsPerFlight() {
+    return request("GET", "/reports/reservations-per-flight");
+  },
+  reportAvailableSeats(flightNumber) {
+    return request("GET", `/reports/available-seats?flight_number=${encodeURIComponent(flightNumber)}`);
   },
 };
