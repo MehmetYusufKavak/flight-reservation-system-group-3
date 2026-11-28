@@ -7,14 +7,14 @@ Supervisor: Ercüment Aydın
 
 | Member | Responsibility |
 |---|---|
-| Ahmet Bekir MAHMAT | _(to be filled)_ |
+| Ahmet Bekir MAHMAT | Backend Development, FastAPI, JWT Authentication & Authorization, PostgreSQL Integration, API Development |
 | Mehmet Yusuf KAVAK | Docker, PostgreSQL init, GitHub & Documentation |
 | Uğur TURHAN | _(to be filled)_ |
 | Yener TOPAL | _(to be filled)_ |
 
 ## Application URL
 
-- **Live:** http://<PUBLIC_IP>  _(if a domain is used: http://<DOMAIN>)_
+- **Live:** http://<PUBLIC_IP>  
 - **Local:** http://localhost
 
 ## Test Accounts
