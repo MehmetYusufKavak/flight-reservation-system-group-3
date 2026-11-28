@@ -9,12 +9,12 @@ Supervisor: Ercüment Aydın
 |---|---|
 | Ahmet Bekir MAHMAT | Backend Development, FastAPI, JWT Authentication & Authorization, PostgreSQL Integration, API Development |
 | Mehmet Yusuf KAVAK | Docker, PostgreSQL init, GitHub & Documentation |
-| Uğur TURHAN | _(to be filled)_ |
+| Uğur TURHAN | Oracle Cloud Deployment, Ubuntu Server Setup, Docker Compose Deployment, Network Configuration |
 | Yener TOPAL | Frontend Development (HTML/CSS/JavaScript), Login & Role-Based UI, Flight Management Screens, API Integration, UI Design |
 
 ## Application URL
 
-- **Live:** http://<PUBLIC_IP>  
+- **Live:** [http://130.61.171.229](http://130.61.171.229)
 - **Local:** http://localhost
 
 ## Test Accounts
@@ -252,3 +252,38 @@ served by the `nginx` container. Details: [`frontend/README.md`](frontend/README
     cd frontend && python3 dev_server.py
 
 Then open http://localhost:5500
+
+
+## Cloud Deployment (Oracle Cloud)
+
+The Flight Reservation System is deployed on Oracle Cloud Infrastructure (OCI).
+
+### Server Configuration
+
+| Component | Configuration |
+|---|---|
+| Cloud Provider | Oracle Cloud Infrastructure |
+| Operating System | Ubuntu 24.04 |
+| Compute Shape | VM.Standard.A1.Flex |
+| CPU | 1 OCPU |
+| Memory | 6 GB RAM |
+| Containerization | Docker and Docker Compose |
+| Web Server | Nginx |
+| Database | PostgreSQL 16 |
+| Backend | FastAPI with Uvicorn |
+
+### Deployment Details
+
+- The application runs inside Docker containers on an Oracle Cloud Ubuntu instance.
+- Docker Compose manages the Nginx, backend, and PostgreSQL services.
+- Nginx serves the frontend and forwards API requests to the backend.
+- HTTP traffic is allowed through port 80.
+- SSH access is configured through port 22.
+- PostgreSQL and backend ports are not exposed directly to the public internet.
+
+### Public Access
+
+- Application: [http://130.61.171.229](http://130.61.171.229)
+- API endpoint: [http://130.61.171.229/api/flights](http://130.61.171.229/api/flights)
+
+The server must be running for the application to be accessible.
