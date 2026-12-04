@@ -14,8 +14,17 @@ Supervisor: Ercüment Aydın
 
 ## Application URL
 
-- **Live:** [http://130.61.171.229](http://130.61.171.229)
-- **Local:** http://localhost
+- **Live:** [https://flightreservationsystem.site](https://flightreservationsystem.site)
+- **WWW:** [https://www.flightreservationsystem.site](https://www.flightreservationsystem.site)
+- **Server IP:** `130.61.171.229`
+- **Local:** [http://localhost](http://localhost)
+
+## Custom Domain and HTTPS
+
+- Custom domain is configured through Hostinger DNS.
+- HTTPS is enabled using Let's Encrypt SSL certificates.
+- HTTP traffic is automatically redirected to HTTPS.
+- SSL certificate renewal is configured automatically using Certbot.
 
 ## Test Accounts
 
