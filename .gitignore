@@ -10,3 +10,5 @@ venv/
 dist/
 build/
 .venv314/
+certbot/conf/
+certbot/www/
