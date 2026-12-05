@@ -215,6 +215,111 @@ def delete_airport(
 # Flights
 # ---------------------------------------------------------------------
 
+# ---------------------------------------------------------------------
+# Seats of a flight
+# Seat numbers follow a 6-per-row layout: 1A..1F, 2A..2F, ...
+# ---------------------------------------------------------------------
+
+SEAT_LETTERS = "ABCDEF"
+
+# Sort seats by row number, then letter ("2A" before "10A").
+SEAT_ORDER = """
+    COALESCE(NULLIF(substring(SeatNumber FROM '^[0-9]+'), ''), '0')::int,
+    SeatNumber
+"""
+
+
+def seat_layout():
+    row = 1
+    while True:
+        for letter in SEAT_LETTERS:
+            yield f"{row}{letter}"
+        row += 1
+
+
+def seat_counts(db: Session, flight_ids: list[int]) -> dict:
+    """{flight_id: (total seats, available seats)}"""
+    if not flight_ids:
+        return {}
+    rows = db.execute(text("""
+        SELECT FlightID,
+               COUNT(*) AS total,
+               COUNT(*) FILTER (WHERE SeatAvailabilityStatus = 'Available') AS available
+        FROM Seat
+        WHERE FlightID = ANY(:ids)
+        GROUP BY FlightID
+    """), {"ids": flight_ids}).mappings().all()
+    return {r["flightid"]: (r["total"], r["available"]) for r in rows}
+
+
+def flight_out(flight: Flight, counts: dict) -> dict:
+    total, available = counts.get(flight.flightid, (0, 0))
+    return {
+        "flightid": flight.flightid,
+        "flightnumber": flight.flightnumber,
+        "departureairportid": flight.departureairportid,
+        "arrivalairportid": flight.arrivalairportid,
+        "departuredatetime": flight.departuredatetime,
+        "arrivaldatetime": flight.arrivaldatetime,
+        "flightstatus": flight.flightstatus,
+        "seatcount": total,
+        "availableseats": available,
+    }
+
+
+def set_seat_count(db: Session, flight_id: int, target: int):
+    """Adds or removes seats so the flight has `target` seats.
+    Only free seats that no reservation (even a cancelled one) points to
+    can be removed. Does not commit."""
+    existing = db.execute(text("""
+        SELECT s.SeatID, s.SeatNumber, s.SeatAvailabilityStatus,
+               EXISTS (SELECT 1 FROM Reservation r WHERE r.SeatID = s.SeatID) AS used
+        FROM Seat s
+        WHERE s.FlightID = :fid
+        ORDER BY """ + SEAT_ORDER.replace("SeatNumber", "s.SeatNumber") + """
+        FOR UPDATE OF s
+    """), {"fid": flight_id}).mappings().all()
+
+    current = len(existing)
+
+    if target > current:
+        taken = {row["seatnumber"] for row in existing}
+        new_numbers = []
+        for number in seat_layout():
+            if number not in taken:
+                new_numbers.append(number)
+                if len(new_numbers) == target - current:
+                    break
+        db.execute(
+            text("""
+                INSERT INTO Seat (FlightID, SeatNumber, SeatAvailabilityStatus)
+                VALUES (:fid, :number, 'Available')
+            """),
+            [{"fid": flight_id, "number": n} for n in new_numbers]
+        )
+
+    elif target < current:
+        # Remove free seats from the back of the plane first.
+        removable = [
+            row["seatid"] for row in reversed(existing)
+            if row["seatavailabilitystatus"] == "Available" and not row["used"]
+        ]
+        to_remove = current - target
+        if len(removable) < to_remove:
+            minimum = current - len(removable)
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"This flight needs at least {minimum} seats: "
+                    "reserved seats (or seats with reservation history) cannot be removed."
+                )
+            )
+        db.execute(
+            text("DELETE FROM Seat WHERE SeatID = ANY(:ids)"),
+            {"ids": removable[:to_remove]}
+        )
+
+
 # GET - List flights (earliest departure first)
 # Optional filters: ?from=<airport id>&to=<airport id>&date=YYYY-MM-DD
 @app.get("/flights")
@@ -237,10 +342,12 @@ def get_flights(
             Flight.departuredatetime < day_start + timedelta(days=1)
         )
 
-    return query.order_by(
+    flights = query.order_by(
         Flight.departuredatetime,
         Flight.flightid
     ).all()
+    counts = seat_counts(db, [f.flightid for f in flights])
+    return [flight_out(f, counts) for f in flights]
 
 
 # GET - Seats of one flight
@@ -256,7 +363,7 @@ def get_flight_seats(flight_id: int, db: Session = Depends(get_db)):
         SELECT SeatID, SeatNumber, SeatAvailabilityStatus
         FROM Seat
         WHERE FlightID = :flight_id
-        ORDER BY SeatNumber
+        ORDER BY """ + SEAT_ORDER + """
     """), {"flight_id": flight_id}).mappings().all()
 
     return [dict(row) for row in rows]
@@ -280,11 +387,17 @@ def create_flight(
         flightstatus=flight.flightstatus
     )
 
-    db.add(new_flight)
-    db.commit()
-    db.refresh(new_flight)
+    try:
+        db.add(new_flight)
+        db.flush()  # gives new_flight its FlightID
+        set_seat_count(db, new_flight.flightid, flight.seatcount)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
-    return new_flight
+    db.refresh(new_flight)
+    return flight_out(new_flight, seat_counts(db, [new_flight.flightid]))
 
 
 # PUT - Update an existing flight (Admin only)
@@ -314,10 +427,16 @@ def update_flight(
     existing_flight.arrivaldatetime = flight.arrivaldatetime
     existing_flight.flightstatus = flight.flightstatus
 
-    db.commit()
-    db.refresh(existing_flight)
+    try:
+        if flight.seatcount is not None:
+            set_seat_count(db, flight_id, flight.seatcount)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
 
-    return existing_flight
+    db.refresh(existing_flight)
+    return flight_out(existing_flight, seat_counts(db, [flight_id]))
 
 
 # DELETE - Delete a flight (Admin only)

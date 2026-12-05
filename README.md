@@ -26,17 +26,11 @@ Supervisor: Ercüment Aydın
 - HTTP traffic is automatically redirected to HTTPS.
 - SSL certificate renewal is configured automatically using Certbot.
 
-## Test Accounts
+## Accounts
 
-| Role | Email | Password |
-|---|---|---|
-| Administrator | admin@mail.com | admin123 |
-| Customer | ali.yilmaz@mail.com | ali123 |
-| Customer | zeynep.kaya@mail.com | zeynep123 |
-| Customer | emre.demir@mail.com | emre123 |
-
-Passwords are stored in the database as **bcrypt** hashes (`db/init.sql`).
-New customer accounts can also be created with **Create an account** on the login page.
+Customers create their own account with **Create an account** on the login page.
+Passwords are stored in the database as **bcrypt** hashes.
+Administrator accounts cannot be created from the website; they are managed in the database.
 
 ## How to Run
 
@@ -46,6 +40,9 @@ Requirements: Docker + Docker Compose
     cd flight-reservation-system-group-3
     cp .env.example .env
     docker compose up -d --build
+
+`JWT_SECRET` in `.env` is optional. If it is empty, the backend creates a random
+secret at startup (users have to sign in again after a restart).
 
 This single command starts three containers:
 
@@ -120,8 +117,8 @@ From the frontend every endpoint is called with the `/api` prefix
 **Login Request Example:**
 
     {
-        "email": "ali.yilmaz@mail.com",
-        "password": "ali123"
+        "email": "user@example.com",
+        "password": "your-password"
     }
 
 ### Flight Endpoints
@@ -130,8 +127,8 @@ From the frontend every endpoint is called with the `/api` prefix
 |---|---|---|---|
 | GET | `/flights` | Lists flights, earliest departure first. Optional search filters: `?from=<airport id>&to=<airport id>&date=YYYY-MM-DD`. | Public |
 | GET | `/flights/{id}/seats` | Lists the seats of a flight and whether each is available. | Public |
-| POST | `/flights` | Adds a new flight. | Administrator Only |
-| PUT | `/flights/{id}` | Updates a flight. | Administrator Only |
+| POST | `/flights` | Adds a new flight and creates its seats (`seatcount`, default 30). | Administrator Only |
+| PUT | `/flights/{id}` | Updates a flight. If `seatcount` is sent, seats are added or free seats removed to match it. | Administrator Only |
 | DELETE | `/flights/{id}` | Deletes a flight together with its seats, reservations and payments (one transaction). | Administrator Only |
 
 **Flight Request Example (POST / PUT):**
@@ -142,8 +139,13 @@ From the frontend every endpoint is called with the `/api` prefix
         "arrivalairportid": 2,
         "departuredatetime": "2027-02-01T10:00",
         "arrivaldatetime": "2027-02-01T11:10",
-        "flightstatus": "Scheduled"
+        "flightstatus": "Scheduled",
+        "seatcount": 30
     }
+
+Seats are numbered 6 per row (`1A`–`1F`, `2A`–`2F`, ...). When `seatcount` is lowered,
+only free seats that no reservation points to are removed; if that is not enough the API returns `409`.
+`GET /flights` returns `seatcount` and `availableseats` for every flight.
 
 ### Reservation Endpoints
 
@@ -222,7 +224,6 @@ served by the `nginx` container. Details: [`frontend/README.md`](frontend/README
   user's role from `GET /users/me`.
 - **Create account** – new customers sign up from the login screen
   (`POST /auth/register`) and are signed in right away.
-- **Test account buttons** – one-click login as Administrator or Customer.
 - **Role-based UI**
   - Customer: searches flights, books seats, pays (simulated) and cancels own reservations.
   - Administrator: adds, edits and deletes flights

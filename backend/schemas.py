@@ -1,5 +1,10 @@
 from datetime import date, datetime
+from typing import Optional
+
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+MAX_SEATS = 300
 
 
 class FlightCreate(BaseModel):
@@ -9,6 +14,8 @@ class FlightCreate(BaseModel):
     departuredatetime: datetime
     arrivaldatetime: datetime
     flightstatus: str = Field(min_length=1, max_length=20)
+    # Number of seats created for the flight (6 per row: 1A..1F, 2A..2F, ...)
+    seatcount: int = Field(default=30, ge=1, le=MAX_SEATS)
 
     @field_validator("flightnumber")
     @classmethod
@@ -30,7 +37,8 @@ class FlightCreate(BaseModel):
 
 
 class FlightUpdate(FlightCreate):
-    pass
+    # None = leave the seats as they are
+    seatcount: Optional[int] = Field(default=None, ge=1, le=MAX_SEATS)
 
 
 class AirportCreate(BaseModel):

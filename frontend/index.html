@@ -39,14 +39,6 @@
         <button id="login-submit" type="submit" class="btn btn-primary btn-block">Sign in</button>
 
         <p class="switch-auth muted">New here? <button type="button" id="show-register" class="link-btn">Create an account</button></p>
-
-        <div class="test-accounts">
-          <span class="muted">Test accounts (click to fill):</span>
-          <div class="test-buttons">
-            <button type="button" class="chip" data-email="admin@mail.com" data-password="admin123">Administrator</button>
-            <button type="button" class="chip" data-email="ali.yilmaz@mail.com" data-password="ali123">Customer</button>
-          </div>
-        </div>
       </form>
 
       <form id="register-form" class="login-form" novalidate hidden>
@@ -284,8 +276,17 @@ WHERE SeatAvailabilityStatus = 'Available'
         </div>
       </div>
 
-      <label for="f-status">Status</label>
-      <select id="f-status" name="flightstatus" required></select>
+      <div class="row">
+        <div>
+          <label for="f-status">Status</label>
+          <select id="f-status" name="flightstatus" required></select>
+        </div>
+        <div>
+          <label for="f-seats">Number of seats</label>
+          <input id="f-seats" name="seatcount" type="number" min="1" max="300" step="1" required>
+        </div>
+      </div>
+      <p id="f-seats-hint" class="muted small-note">Seats are numbered 6 per row (1A&ndash;1F, 2A&ndash;2F, ...).</p>
 
       <div class="dialog-actions">
         <button id="flight-cancel" type="button" class="btn btn-ghost">Cancel</button>

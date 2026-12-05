@@ -90,14 +90,6 @@ h1, h2 { margin: 0; letter-spacing: -0.02em; }
 .login-form h2 { font-size: 28px; margin-bottom: 6px; }
 .login-form .muted { margin-bottom: 20px; }
 
-.test-accounts {
-  margin-top: 28px;
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-}
-.test-buttons { display: flex; gap: 8px; margin-top: 10px; }
-
 /* ---------- Form fields ---------- */
 label {
   display: block;
@@ -144,18 +136,6 @@ input:focus, select:focus {
 .btn-danger:hover:not(:disabled) { background: rgba(242, 101, 90, 0.12); }
 .btn-small { padding: 6px 12px; font-size: 13px; }
 .btn-block { width: 100%; margin-top: 24px; padding: 12px; }
-
-.chip {
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  color: var(--text);
-  border-radius: 999px;
-  padding: 6px 12px;
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-.chip:hover { border-color: var(--accent); color: var(--accent); }
 
 /* ---------- Alerts ---------- */
 .alert {

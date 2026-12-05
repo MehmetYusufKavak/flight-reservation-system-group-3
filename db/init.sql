@@ -77,8 +77,8 @@ CREATE TABLE Payment (
 -- ---------------------------------------------------------------------
 -- 5.2 Data Loading
 -- Not: Raporda sifreler duz metindi. Proje gereksinimi geregi burada
--- bcrypt hash olarak saklaniyor. Giris yaparken kullanilacak sifreler
--- yine ayni (ali123, admin123 ...) - README'de listeli.
+-- bcrypt hash olarak saklaniyor. Canli sunucuda bu ornek hesaplarin
+-- sifreleri mutlaka degistirilmeli (ozellikle Administrator).
 -- ---------------------------------------------------------------------
 
 INSERT INTO "User" (FirstName, LastName, Email, Password, UserRole) VALUES

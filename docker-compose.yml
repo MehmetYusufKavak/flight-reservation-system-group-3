@@ -30,7 +30,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql+psycopg://${DB_USER:-flight_user}:${DB_PASS:-flight_pass}@db:5432/${DB_NAME:-flight_reservation}
-      JWT_SECRET: ${JWT_SECRET:-change_me_please_use_a_long_random_string}
+      JWT_SECRET: ${JWT_SECRET:-}
     ports:
       - "127.0.0.1:8000:8000"
 

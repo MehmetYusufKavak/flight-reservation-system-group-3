@@ -1,12 +1,15 @@
 
 import os
+import secrets
 import jwt
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY = os.getenv("JWT_SECRET")
+# If JWT_SECRET is not set, a random secret is created at startup.
+# Tokens then stop working when the backend restarts (users sign in again).
+SECRET_KEY = os.getenv("JWT_SECRET") or secrets.token_urlsafe(48)
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 

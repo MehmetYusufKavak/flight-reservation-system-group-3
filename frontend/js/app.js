@@ -3,6 +3,8 @@
 
 const ROLE_ADMIN = "Administrator";
 const FLIGHT_STATUSES = ["Scheduled", "Delayed", "Cancelled"];
+const DEFAULT_SEAT_COUNT = 30;
+const MAX_SEAT_COUNT = 300;
 
 const state = {
   user: null,      // { userid, email, role }
@@ -320,7 +322,10 @@ function renderFlights() {
     const stub = el("div", "flight-stub");
     stub.append(el("span", `status status-${String(flight.flightstatus).toLowerCase()}`, flight.flightstatus));
 
-    const seatsBtn = el("button", "btn btn-ghost btn-small", "Seats");
+    const seatsLabel = flight.seatcount
+      ? `Seats (${flight.availableseats}/${flight.seatcount})`
+      : "Seats (none)";
+    const seatsBtn = el("button", "btn btn-ghost btn-small", seatsLabel);
     seatsBtn.type = "button";
     seatsBtn.setAttribute("aria-expanded", String(state.openSeats.has(flight.flightid)));
     stub.append(seatsBtn);
@@ -448,6 +453,11 @@ function openFlightForm(flight) {
   }
   fillSelect($("f-status"), statuses, flight ? flight.flightstatus : "Scheduled");
 
+  $("f-seats").value = flight ? flight.seatcount || DEFAULT_SEAT_COUNT : DEFAULT_SEAT_COUNT;
+  $("f-seats-hint").textContent = flight && !flight.seatcount
+    ? "This flight has no seats yet. Saving creates them (6 per row: 1A\u20131F, 2A\u20132F, ...)."
+    : "Seats are numbered 6 per row (1A\u20131F, 2A\u20132F, ...). Reserved seats are never removed.";
+
   if (flight) {
     $("f-number").value = flight.flightnumber;
     $("f-dep-time").value = String(flight.departuredatetime).slice(0, 16);
@@ -468,6 +478,9 @@ function validateFlight(data) {
   }
   if (!data.departuredatetime || !data.arrivaldatetime) return "Please enter departure and arrival times.";
   if (data.arrivaldatetime <= data.departuredatetime) return "Arrival time must be after departure time.";
+  if (!Number.isInteger(data.seatcount) || data.seatcount < 1 || data.seatcount > MAX_SEAT_COUNT) {
+    return `Number of seats must be a whole number between 1 and ${MAX_SEAT_COUNT}.`;
+  }
   return null;
 }
 
@@ -484,6 +497,7 @@ async function handleFlightSubmit(event) {
     departuredatetime: $("f-dep-time").value,
     arrivaldatetime: $("f-arr-time").value,
     flightstatus: $("f-status").value,
+    seatcount: Number($("f-seats").value),
   };
 
   const problem = validateFlight(data);
@@ -926,15 +940,6 @@ async function cancelReservation(r, button) {
 
 document.addEventListener("DOMContentLoaded", () => {
   $("login-form").addEventListener("submit", handleLogin);
-  // Test account buttons fill the form with the sample users from db/init.sql.
-  document.querySelectorAll(".test-buttons .chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      $("login-email").value = chip.dataset.email;
-      $("login-password").value = chip.dataset.password;
-      hideAlert($("login-alert"));
-      $("login-submit").focus();
-    });
-  });
   $("logout-btn").addEventListener("click", () => logout());
   $("refresh-btn").addEventListener("click", () => {
     hideAlert($("app-alert"));
